@@ -1,0 +1,4 @@
+interface:
+  display_name: "Graph Engineering Magic"
+  short_description: "Compile current project context and trace dependencies"
+  default_prompt: "Use $gem to compile the scope and evidence for this project task."

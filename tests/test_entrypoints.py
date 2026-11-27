@@ -1,0 +1,164 @@
+"""Exercise the same commands a new host session uses on synthetic clients."""
+
+import hashlib
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def invoke(root, identity, *args):
+    return subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "graph_engineering_magic",
+            "--workspace",
+            str(root),
+            "--workspace-id",
+            identity,
+            *args,
+        ],
+        cwd=root.parent,
+        env={**os.environ, "PYTHONPATH": str(ROOT / "src")},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+
+def provision(root, identity):
+    root.mkdir()
+    (root / ".gem").mkdir()
+    policy = root / "WORKSPACE.md"
+    policy.write_text(
+        f"Scope {identity}. Confirm active tenant before opening a connector.\n"
+    )
+    (root / ".gem/workspace.json").write_text(
+        json.dumps(
+            {
+                "schema_version": 1,
+                "workspace_id": identity,
+                "sources": [policy.name],
+                "mandatory": ["policy.tenant"],
+            }
+        )
+    )
+    (root / ".gem/records.json").write_text(
+        json.dumps(
+            {
+                "schema_version": 1,
+                "workspace_id": identity,
+                "nodes": [
+                    {
+                        "id": "policy.tenant",
+                        "kind": "policy",
+                        "title": "Account scope",
+                        "status": "verified",
+                        "path": policy.name,
+                        "sha256": hashlib.sha256(policy.read_bytes()).hexdigest(),
+                    }
+                ],
+                "edges": [],
+            }
+        )
+    )
+
+
+def test_fresh_session_in_two_onboarding_workspaces(tmp_path):
+    a, b = tmp_path / "client-one", tmp_path / "client-two"
+    provision(a, "tenant-a.example")
+    provision(b, "tenant-b.example")
+    for root, identity in [(a, "tenant-a.example"), (b, "tenant-b.example")]:
+        request = tmp_path / "request.json"
+        request.write_text(
+            json.dumps({"workspace_id": identity, "objective": "Check active tenant"})
+        )
+        args = ("context", "compile", "--request", str(request))
+        first = invoke(root, identity, *args)
+        assert first.returncode == 0, first.stdout
+        packet = json.loads(first.stdout)
+        assert f"Scope {identity}" in packet["packet"]
+        assert packet["status"] == "ready"
+        assert packet["manifest"]["selected_ids"] == ["policy.tenant"]
+        # Each invocation is a separate interpreter without session memory.
+        assert invoke(root, identity, *args).stdout == first.stdout
+        wrong_root = b if root == a else a
+        denied = invoke(wrong_root, identity, *args)
+        assert denied.returncode != 0
+        assert json.loads(denied.stdout)["code"] == "workspace_mismatch"
+        assert "Confirm active tenant" not in denied.stdout
+
+
+def test_index_is_disposable_and_changed_rule_blocks_cli(tmp_path):
+    project = tmp_path / "client"
+    provision(project, "demo")
+    assert invoke(project, "demo", "graph", "build").returncode == 0
+    cache = project / ".gem/.local/graph.json"
+    cache.write_text("corrupt disposable cache")
+    assert invoke(project, "demo", "validate").returncode == 0
+    (project / "WORKSPACE.md").write_text("Different rule\n")
+    changed = invoke(project, "demo", "context", "compile", "--task", "tenant")
+    assert changed.returncode != 0
+    assert json.loads(changed.stdout)["status"] == "blocked"
+    assert invoke(project, "demo", "validate").returncode != 0
+    assert (
+        invoke(
+            project, "demo", "graph", "impact", "--changed", "WORKSPACE.md"
+        ).returncode
+        == 0
+    )
+
+
+def test_install_and_undo_restore_existing_host_skill(tmp_path):
+    skills = tmp_path / "host" / "skills"
+    old = skills / "icm"
+    old.mkdir(parents=True)
+    (old / "SKILL.md").write_bytes(b"original\n")
+    script = [
+        sys.executable,
+        str(ROOT / "scripts/install_skill.py"),
+        "--skills-dir",
+        str(skills),
+    ]
+    subprocess.run([*script, "--replace-icm"], check=True)
+    assert (old / "SKILL.md").is_file() and not (skills / "gem").exists()
+    for _ in range(2):
+        subprocess.run([*script, "--replace-icm", "--apply"], check=True)
+    assert (skills / "gem/SKILL.md").is_file()
+    assert not old.exists()
+    subprocess.run([*script, "--undo", "--apply"], check=True)
+    assert not (skills / "gem").exists()
+    assert (old / "SKILL.md").read_bytes() == b"original\n"
+
+
+def test_handoff_cli_preserves_note_between_processes(tmp_path):
+    project = tmp_path / "first"
+    provision(project, "fictional-client")
+    request = tmp_path / "request.json"
+    request.write_text(
+        json.dumps({"workspace_id": "fictional-client", "objective": "Check tenant"})
+    )
+    args = (
+        "handoff",
+        "save",
+        "--key",
+        "next-review",
+        "--request",
+        str(request),
+        "--next-step",
+        "Read the remaining fixture.",
+    )
+    assert invoke(project, "fictional-client", *args).returncode == 0
+    resume = ("handoff", "resume", "--key", "next-review")
+    result = invoke(project, "fictional-client", *resume)
+    assert (
+        result.returncode == 0
+        and json.loads(result.stdout)["next_step"] == "Read the remaining fixture."
+    )
+    (project / "WORKSPACE.md").write_text("Changed binding.\n")
+    blocked = invoke(project, "fictional-client", *resume)
+    assert blocked.returncode == 2 and "next_step" not in json.loads(blocked.stdout)
