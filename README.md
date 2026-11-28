@@ -46,6 +46,8 @@ For a recurring task, save a request under `.gem/requests/<name>.json` and use `
 
 JSON is the default output. The manifest gives each selected record's source, digest, freshness and reason for inclusion. Compilation hashes enrolled sources on each invocation. A blocked result exits with code 2. Inspect its diagnostics before taking action. The compiler estimates context size as UTF-8 bytes divided by four. A model's tokenizer can give a different count.
 
+Validation, context compilation and explanation, and graph commands update `.gem/.local/source-changes.json` when the workspace cache is writable. GEM keeps the two latest observed batches of changes, with paths and before-and-after hashes. An unchanged pass adds no entry. Stale required evidence still needs review before a task can proceed.
+
 ### Try a disposable workspace
 
 ```sh

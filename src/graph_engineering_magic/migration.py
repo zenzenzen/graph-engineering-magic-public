@@ -20,6 +20,7 @@ import fcntl
 from typing import Any, Never, Iterator
 
 from .core import (
+    CHANGE_HISTORY_FILE,
     GemError,
     MAX_SOURCE_BYTES,
     MAX_SOURCES,
@@ -455,7 +456,9 @@ def rollback(root: Path) -> dict[str, Any]:
             _fail("rollback_conflict", "Local cache path is not a real directory")
         cache_outputs = list(cache.iterdir()) if cache.is_dir() else []
         if any(
-            p.name != "graph.json" or p.is_symlink() or not p.is_file()
+            p.name not in {"graph.json", CHANGE_HISTORY_FILE}
+            or p.is_symlink()
+            or not p.is_file()
             for p in cache_outputs
         ):
             _fail(

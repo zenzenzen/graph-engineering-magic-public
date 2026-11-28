@@ -7,7 +7,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from . import __version__, handoff, migration
+from . import __version__, handoff, history, migration
 from .compiler import compile_packet
 from .core import GemError, build_index, load_graph, load_route
 
@@ -107,7 +107,7 @@ def _dispatch(args: argparse.Namespace) -> dict[str, Any]:
     if args.command == "context":
         if args.route is not None:
             expected = _expected_id(args.workspace_id)
-            graph = load_graph(root, expected)
+            graph = history.load_pass_graph(root, expected)
             request = load_route(root, args.route)
             _expected_id(expected, request.get("workspace_id"))
         else:
@@ -115,7 +115,7 @@ def _dispatch(args: argparse.Namespace) -> dict[str, Any]:
                 _json_input(args.request) if args.request else {"objective": args.task}
             )
             expected = _expected_id(args.workspace_id, request.get("workspace_id"))
-            graph = load_graph(root, expected)
+            graph = history.load_pass_graph(root, expected)
         request["workspace_id"] = expected
         if args.path:
             stored_paths = request.get("requested_paths", [])
@@ -160,7 +160,11 @@ def _dispatch(args: argparse.Namespace) -> dict[str, Any]:
             return migration.apply(root, proposal)
         return migration.plan(root, expected)
 
-    graph = load_graph(root, args.workspace_id)
+    graph = (
+        load_graph(root, args.workspace_id)
+        if args.command == "inspect"
+        else history.load_pass_graph(root, args.workspace_id)
+    )
     summary = {
         "workspace_id": graph.workspace_id,
         "graph_revision": graph.revision,

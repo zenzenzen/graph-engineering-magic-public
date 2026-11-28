@@ -155,6 +155,65 @@ def test_named_context_route_is_rooted_in_the_workspace(tmp_path):
     assert json.loads(blocked.stdout)["code"] == "workspace_mismatch"
 
 
+def test_passes_detect_staleness_and_keep_two_source_changes(tmp_path):
+    project = tmp_path / "project"
+    provision(project, "project")
+    source = project / "WORKSPACE.md"
+    records = project / ".gem/records.json"
+    history = project / ".gem/.local/source-changes.json"
+    reviewed = records.read_bytes()
+    digests = [hashlib.sha256(source.read_bytes()).hexdigest()]
+    for number in range(1, 4):
+        content = f"Edited policy {number}\n"
+        source.write_text(content, encoding="utf-8")
+        digests.append(hashlib.sha256(content.encode()).hexdigest())
+        changed = invoke(project, "project", "context", "explain", "--task", "Policy")
+        assert changed.returncode == 2
+        result = json.loads(changed.stdout)
+        assert result["status"] == "blocked"
+        assert "policy.tenant" in json.dumps(result["manifest"]["blockers"])
+
+    expected_changes = [
+        {"sources": {"WORKSPACE.md": {"before": older, "after": newer}}}
+        for older, newer in zip(digests[1:3], digests[2:4], strict=True)
+    ]
+    state = history.read_bytes()
+    assert json.loads(state)["changes"] == expected_changes
+    assert invoke(project, "project", "validate").returncode == 2
+    assert history.read_bytes() == state
+    assert records.read_bytes() == reviewed
+    assert source.read_text(encoding="utf-8") == "Edited policy 3\n"
+
+
+def test_rollback_discards_generated_source_history(tmp_path):
+    project = tmp_path / "project"
+    project.mkdir()
+    assert invoke(project, "project", "init", "--apply").returncode == 0
+    assert invoke(project, "project", "validate").returncode == 2
+    assert (project / ".gem/.local/source-changes.json").is_file()
+
+    rollback = invoke(project, "project", "migrate", "rollback", "--apply")
+    assert rollback.returncode == 0, rollback.stdout
+    assert not (project / ".gem").exists()
+
+
+def test_source_history_leaves_a_symlink_target_untouched(tmp_path):
+    project = tmp_path / "project"
+    provision(project, "project")
+    cache = project / ".gem/.local"
+    cache.mkdir()
+    other = tmp_path / "user-data.json"
+    other.write_text('{"keep": true}', encoding="utf-8")
+    cache_file = cache / "source-changes.json"
+    cache_file.symlink_to(other)
+
+    result = invoke(project, "project", "validate")
+    assert result.returncode == 0
+    assert "Could not update source change history" in result.stderr
+    assert cache_file.is_symlink()
+    assert other.read_text(encoding="utf-8") == '{"keep": true}'
+
+
 def test_context_route_rejects_traversal_and_symlink(tmp_path):
     project = tmp_path / "project"
     provision(project, "project")

@@ -5,10 +5,11 @@ from __future__ import annotations
 import json
 import os
 import re
-import stat
 import secrets
+import stat
 from collections import deque
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from hashlib import sha256
 from pathlib import Path, PurePosixPath
@@ -34,6 +35,7 @@ MAX_SOURCES = 4096
 MAX_RECORDS = 100_000
 MAX_SOURCE_BYTES = 4 * 1024 * 1024
 MAX_INVENTORY_BYTES = 64 * 1024 * 1024
+CHANGE_HISTORY_FILE = "source-changes.json"
 
 
 class GemError(Exception):
@@ -482,16 +484,20 @@ def _validate_hard_acyclic(
         _fail("dependency_cycle", "hard dependencies must form an acyclic graph")
 
 
-def build_index(root: Path, graph: Graph) -> Path:
-    """Atomically replace the workspace-local disposable cache."""
+@contextmanager
+def open_local_cache(root: Path, expected_id: str | None) -> Iterator[int]:
+    """Open the disposable store using the workspace's own directory."""
     root = Path(root)
     _assert_directory(root, "unsafe_cache")
     root = root.resolve(strict=True)
     gem = root / ".gem"
     _assert_directory(gem, "unsafe_cache")
     workspace = _read_workspace_json(root, ".gem/workspace.json", "invalid_workspace")
-    if workspace.get("workspace_id") != graph.workspace_id:
-        _fail("workspace_mismatch", "graph cannot be written into another workspace")
+    workspace_id = workspace.get("workspace_id")
+    if not isinstance(workspace_id, str) or not workspace_id:
+        _fail("invalid_workspace", "workspace_id must be a non-empty string")
+    if expected_id is not None and workspace_id != expected_id:
+        _fail("workspace_mismatch", "cache cannot be written into another workspace")
     flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
     gem_fd = os.open(gem, flags)
     try:
@@ -504,33 +510,44 @@ def build_index(root: Path, graph: Graph) -> Path:
         _fail("unsafe_cache", f"Cannot open the local cache: {exc}")
     finally:
         os.close(gem_fd)
-    temp_name = ".graph-" + secrets.token_hex(16)
+    try:
+        yield local_fd
+    finally:
+        os.close(local_fd)
+
+
+def replace_cache_entry(local_fd: int, name: str, value: dict[str, Any]) -> None:
+    """Atomically replace a regular file in an already opened cache directory."""
+    temp_name = f".{name}-" + secrets.token_hex(16)
     temporary_exists = False
     try:
         try:
-            info = os.stat("graph.json", dir_fd=local_fd, follow_symlinks=False)
+            info = os.stat(name, dir_fd=local_fd, follow_symlinks=False)
         except FileNotFoundError:
             pass
         else:
             if not stat.S_ISREG(info.st_mode):
-                _fail("unsafe_cache", "graph cache target must be a regular file")
+                _fail("unsafe_cache", f"{name} must be a regular cache file")
         fd = os.open(
             temp_name, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600, dir_fd=local_fd
         )
         temporary_exists = True
         with os.fdopen(fd, "wb") as handle:
-            handle.write(_canonical(graph.index()) + b"\n")
+            handle.write(_canonical(value) + b"\n")
             handle.flush()
             os.fsync(handle.fileno())
-        os.replace(temp_name, "graph.json", src_dir_fd=local_fd, dst_dir_fd=local_fd)
+        os.replace(temp_name, name, src_dir_fd=local_fd, dst_dir_fd=local_fd)
         temporary_exists = False
         os.fsync(local_fd)
     except OSError as exc:
-        _fail("cache_write_failed", f"Cannot write graph cache: {exc}")
+        _fail("cache_write_failed", f"Cannot write {name}: {exc}")
     finally:
-        try:
-            if temporary_exists:
-                os.unlink(temp_name, dir_fd=local_fd)
-        finally:
-            os.close(local_fd)
-    return gem / ".local" / "graph.json"
+        if temporary_exists:
+            os.unlink(temp_name, dir_fd=local_fd)
+
+
+def build_index(root: Path, graph: Graph) -> Path:
+    """Atomically replace the workspace-local disposable graph index."""
+    with open_local_cache(root, graph.workspace_id) as local_fd:
+        replace_cache_entry(local_fd, "graph.json", graph.index())
+    return root.resolve() / ".gem" / ".local" / "graph.json"
