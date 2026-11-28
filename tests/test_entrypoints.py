@@ -129,10 +129,33 @@ def test_install_and_undo_restore_existing_host_skill(tmp_path):
     for _ in range(2):
         subprocess.run([*script, "--replace-icm", "--apply"], check=True)
     assert (skills / "gem/SKILL.md").is_file()
-    assert not old.exists()
+    assert old.is_symlink() and old.resolve() == ROOT / "skills/icm"
     subprocess.run([*script, "--undo", "--apply"], check=True)
     assert not (skills / "gem").exists()
+    assert not old.is_symlink()
     assert (old / "SKILL.md").read_bytes() == b"original\n"
+
+
+def test_install_links_icm_alias_on_fresh_host_and_keeps_foreign_entry(tmp_path):
+    skills = tmp_path / "host" / "skills"
+    script = [
+        sys.executable,
+        str(ROOT / "scripts/install_skill.py"),
+        "--skills-dir",
+        str(skills),
+    ]
+    for _ in range(2):
+        subprocess.run([*script, "--apply"], check=True)
+    assert (skills / "gem").resolve() == ROOT / "skills/gem"
+    assert (skills / "icm").resolve() == ROOT / "skills/icm"
+    subprocess.run([*script, "--undo", "--apply"], check=True)
+    assert not os.path.lexists(skills / "gem")
+    assert not os.path.lexists(skills / "icm")
+
+    (skills / "icm").mkdir()
+    subprocess.run([*script, "--apply"], check=True)
+    assert not (skills / "icm").is_symlink()
+    assert (skills / "gem").resolve() == ROOT / "skills/gem"
 
 
 def test_handoff_cli_preserves_note_between_processes(tmp_path):
