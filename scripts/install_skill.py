@@ -52,9 +52,11 @@ def install(skills: Path, *, apply: bool, replace_icm: bool, undo: bool) -> str:
     if apply:
         skills.mkdir(parents=True, exist_ok=True)
         archived = False
+        target_created = False
         try:
             if not owned:
                 target.symlink_to(SOURCE, target_is_directory=True)
+                target_created = True
             if archive:
                 backup.parent.mkdir(mode=0o700, exist_ok=True)
                 old.rename(backup)
@@ -64,7 +66,7 @@ def install(skills: Path, *, apply: bool, replace_icm: bool, undo: bool) -> str:
         except OSError:
             if archived and not link_exists(old):
                 backup.rename(old)
-            if not owned and target.is_symlink():
+            if target_created and points_to(target, SOURCE):
                 target.unlink()
             raise
     action = f"Link {target} to {SOURCE}."
