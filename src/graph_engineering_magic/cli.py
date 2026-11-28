@@ -9,7 +9,7 @@ from typing import Any
 
 from . import __version__, handoff, migration
 from .compiler import compile_packet
-from .core import GemError, build_index, load_graph
+from .core import GemError, build_index, load_graph, load_route
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -36,8 +36,12 @@ def _parser() -> argparse.ArgumentParser:
         packet = context.add_parser(name)
         request = packet.add_mutually_exclusive_group(required=True)
         request.add_argument("--request", type=Path, help="Explicit JSON request file")
+        request.add_argument("--route", help="Named request in .gem/requests/")
         request.add_argument("--task", help="Task objective")
         packet.add_argument("--seed", action="append")
+        packet.add_argument(
+            "--path", action="append", help="Include an exact enrolled source path"
+        )
         packet.add_argument("--budget", type=int)
         packet.add_argument("--mode", choices=["graph", "direct"])
         packet.add_argument(
@@ -101,11 +105,25 @@ def _dispatch(args: argparse.Namespace) -> dict[str, Any]:
             root, expected, args.key, _json_input(args.request), args.next_step
         )
     if args.command == "context":
-        request = (
-            _json_input(args.request) if args.request else {"objective": args.task}
-        )
-        expected = _expected_id(args.workspace_id, request.get("workspace_id"))
+        if args.route is not None:
+            expected = _expected_id(args.workspace_id)
+            graph = load_graph(root, expected)
+            request = load_route(root, args.route)
+            _expected_id(expected, request.get("workspace_id"))
+        else:
+            request = (
+                _json_input(args.request) if args.request else {"objective": args.task}
+            )
+            expected = _expected_id(args.workspace_id, request.get("workspace_id"))
+            graph = load_graph(root, expected)
         request["workspace_id"] = expected
+        if args.path:
+            stored_paths = request.get("requested_paths", [])
+            if not isinstance(stored_paths, list):
+                raise GemError(
+                    "invalid_request", "requested_paths must be a list of strings"
+                )
+            request["requested_paths"] = [*stored_paths, *args.path]
         for key, value in [
             ("seed_nodes", args.seed),
             ("mode", args.mode),
@@ -113,7 +131,6 @@ def _dispatch(args: argparse.Namespace) -> dict[str, Any]:
         ]:
             if value is not None:
                 request[key] = value
-        graph = load_graph(root, expected)
         result = compile_packet(graph, request)
         if args.operation == "explain":
             return {

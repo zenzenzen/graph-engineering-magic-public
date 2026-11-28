@@ -2,6 +2,20 @@
 
 GEM builds a task packet from reviewed project files. It can show which requirements led it to a source and which dependents need review when that source changes. The runtime is a Python 3.12+ command-line tool with no third-party dependencies. It runs locally on macOS and Linux.
 
+## How GEM works
+
+```mermaid
+flowchart TD
+    A["Give GEM a task and a project"] --> B["Find the project files that matter"]
+    B --> C{"Are the required sources current and reviewed?"}
+    C -->|Yes| D["Get a short brief with sources and reasons"]
+    C -->|No| E["See what needs review"]
+    E --> B
+    F["A source file changes"] --> G["See what depends on it"]
+```
+
+For example, before changing how an app saves data, GEM can gather the save rules and test instructions. If a rule changes, GEM can show which decisions or checks depend on it.
+
 ## Install
 
 Run from a checkout you intend to keep. The CLI is installed into an isolated environment. The host entries link back to this checkout's skill.
@@ -26,7 +40,11 @@ graph-engineering-magic --workspace "$project" --workspace-id "$id" context expl
 graph-engineering-magic --workspace "$project" --workspace-id "$id" graph impact --changed docs/requirement.md
 ```
 
-For an ad hoc objective, use `context compile --task "Review the settlement change" --seed task.settlement`. JSON is the default output. The manifest gives each selected record's source, digest, freshness and reason for inclusion. Compilation hashes enrolled sources on each invocation. A blocked result exits with code 2. Inspect its diagnostics before taking action. The compiler estimates context size as UTF-8 bytes divided by four. A model's tokenizer can give a different count.
+For an ad hoc objective, use `context compile --task "Review the settlement change" --seed task.settlement`. Add `--path docs/settlement.md` to require an exact enrolled source. Repeat `--path` for more files.
+
+For a recurring task, save a request under `.gem/requests/<name>.json` and use `context compile --route <name>` or `context explain --route <name>` with the expected workspace ID. Use up to 64 lowercase letters, digits, hyphens or underscores, starting with a letter or digit. A route uses the same request format as `--request`. It can specify the task record, required paths and context budget. CLI paths are added to any paths in the saved request.
+
+JSON is the default output. The manifest gives each selected record's source, digest, freshness and reason for inclusion. Compilation hashes enrolled sources on each invocation. A blocked result exits with code 2. Inspect its diagnostics before taking action. The compiler estimates context size as UTF-8 bytes divided by four. A model's tokenizer can give a different count.
 
 ### Try a disposable workspace
 

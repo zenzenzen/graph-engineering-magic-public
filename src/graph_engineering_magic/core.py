@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import stat
 import secrets
 from collections import deque
@@ -54,17 +55,27 @@ def _canonical(value: Any) -> bytes:
     ).encode()
 
 
-def _read_json(path: Path, code: str) -> dict[str, Any]:
+def _read_workspace_json(root: Path, relative: str, code: str) -> dict[str, Any]:
     try:
-        data = _read_source(path.parent.parent, f".gem/{path.name}", 16 * 1024 * 1024)
+        data = _read_source(root, relative, 16 * 1024 * 1024)
         if data is None:
-            _fail(code, f"Missing {path.name}")
+            _fail(code, f"Missing {relative}")
         value = json.loads(data.decode("utf-8"))
     except (GemError, OSError, ValueError, RecursionError) as exc:
-        _fail(code, f"Cannot load {path.name}: {exc}")
+        _fail(code, f"Cannot load {relative}: {exc}")
     if not isinstance(value, dict):
-        _fail(code, f"{path.name} must contain a JSON object")
+        _fail(code, f"{relative} must contain a JSON object")
     return value
+
+
+def load_route(root: Path, name: str) -> dict[str, Any]:
+    """Load a named request from the workspace without following symlinks."""
+    if not re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,63}", name):
+        _fail(
+            "invalid_route",
+            "Use a route name with up to 64 lowercase letters, digits, hyphens or underscores.",
+        )
+    return _read_workspace_json(root, f".gem/requests/{name}.json", "invalid_route")
 
 
 def _assert_directory(path: Path, code: str, *, create: bool = False) -> None:
@@ -274,7 +285,7 @@ def load_graph(root: Path, expected_id: str | None = None) -> Graph:
     _assert_directory(gem, "invalid_workspace")
 
     # Both authority files are fully validated before any configured source is read.
-    workspace = _read_json(gem / "workspace.json", "invalid_workspace")
+    workspace = _read_workspace_json(root, ".gem/workspace.json", "invalid_workspace")
     if (
         type(workspace.get("schema_version")) is not int
         or workspace["schema_version"] != 1
@@ -285,7 +296,7 @@ def load_graph(root: Path, expected_id: str | None = None) -> Graph:
         _fail("invalid_workspace", "workspace_id must be a non-empty string")
     if expected_id is not None and expected_id != workspace_id:
         _fail("workspace_mismatch", "expected workspace ID does not match")
-    records = _read_json(gem / "records.json", "invalid_records")
+    records = _read_workspace_json(root, ".gem/records.json", "invalid_records")
     if type(records.get("schema_version")) is not int or records["schema_version"] != 1:
         _fail("unsupported_schema", "records schema_version must be integer 1")
     if records.get("workspace_id") != workspace_id:
@@ -478,7 +489,7 @@ def build_index(root: Path, graph: Graph) -> Path:
     root = root.resolve(strict=True)
     gem = root / ".gem"
     _assert_directory(gem, "unsafe_cache")
-    workspace = _read_json(gem / "workspace.json", "invalid_workspace")
+    workspace = _read_workspace_json(root, ".gem/workspace.json", "invalid_workspace")
     if workspace.get("workspace_id") != graph.workspace_id:
         _fail("workspace_mismatch", "graph cannot be written into another workspace")
     flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW

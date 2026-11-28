@@ -116,6 +116,86 @@ def test_index_is_disposable_and_changed_rule_blocks_cli(tmp_path):
     )
 
 
+def test_named_context_route_is_rooted_in_the_workspace(tmp_path):
+    project = tmp_path / "project"
+    provision(project, "project")
+    routes = project / ".gem" / "requests"
+    routes.mkdir()
+    saved = routes / "review.json"
+    saved.write_text(
+        json.dumps(
+            {
+                "workspace_id": "project",
+                "objective": "Review the workspace policy",
+                "requested_paths": ["WORKSPACE.md"],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    named = invoke(project, "project", "context", "compile", "--route", "review")
+    explicit = invoke(project, "project", "context", "compile", "--request", str(saved))
+    assert named.returncode == explicit.returncode == 0
+    assert json.loads(named.stdout) == json.loads(explicit.stdout)
+
+    saved.write_text(
+        json.dumps({"workspace_id": "project", "requested_paths": ["missing.md"]}),
+        encoding="utf-8",
+    )
+    scoped = invoke(
+        project, "project", "context", "explain", "--route", "review", "--path", "WORKSPACE.md"
+    )
+    assert scoped.returncode == 2
+    error = json.loads(scoped.stdout)
+    assert error["code"] == "requested_path_not_enrolled"
+    assert "missing.md" in error["message"]
+
+    blocked = invoke(project, "other", "context", "compile", "--route", "review")
+    assert blocked.returncode == 2
+    assert json.loads(blocked.stdout)["code"] == "workspace_mismatch"
+
+
+def test_context_route_rejects_traversal_and_symlink(tmp_path):
+    project = tmp_path / "project"
+    provision(project, "project")
+    gem = project / ".gem"
+    routes = gem / "requests"
+    routes.mkdir()
+    (gem / "review.json").write_text('{"objective": "Outside"}', encoding="utf-8")
+
+    traversal = invoke(project, "project", "context", "compile", "--route", "../review")
+    assert traversal.returncode == 2
+    assert json.loads(traversal.stdout)["code"] == "invalid_route"
+
+    routes.rmdir()
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "review.json").write_text('{"objective": "Outside"}', encoding="utf-8")
+    routes.symlink_to(outside, target_is_directory=True)
+
+    blocked = invoke(project, "project", "context", "compile", "--route", "review")
+    assert blocked.returncode == 2
+    assert json.loads(blocked.stdout)["code"] == "invalid_route"
+
+
+def test_context_path_flag_is_an_exact_source_selector(tmp_path):
+    project = tmp_path / "project"
+    provision(project, "project")
+    result = invoke(
+        project,
+        "project",
+        "context",
+        "explain",
+        "--task",
+        "Review",
+        "--path",
+        "WORKSPACE.md",
+    )
+    assert result.returncode == 0
+    manifest = json.loads(result.stdout)["manifest"]
+    assert "requested_path" in manifest["selected"][0]["reasons"]
+
+
 def test_install_and_undo_restore_existing_host_skill(tmp_path):
     skills = tmp_path / "host" / "skills"
     old = skills / "icm"
