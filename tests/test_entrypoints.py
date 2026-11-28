@@ -4,6 +4,7 @@ import hashlib
 import json
 import os
 import runpy
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -317,6 +318,121 @@ def test_install_does_not_remove_a_concurrently_created_gem_link(tmp_path, monke
     with pytest.raises(FileExistsError):
         install(skills, apply=True, replace_icm=False, undo=False)
     assert target.resolve() == winner
+
+
+@pytest.mark.parametrize("undo_directly", [False, True])
+def test_recover_host_links_after_moving_checkout(tmp_path, undo_directly):
+    checkout = tmp_path / "gem-original"
+    installer = checkout / "scripts/install_skill.py"
+    installer.parent.mkdir(parents=True)
+    shutil.copyfile(ROOT / "scripts/install_skill.py", installer)
+    for name in ("gem", "icm"):
+        source = checkout / "skills" / name
+        source.mkdir(parents=True)
+        (source / "SKILL.md").write_text(f"{name}\n")
+
+    skills = tmp_path / "host" / "skills"
+    target = skills / "gem"
+    old = skills / "icm"
+    old.mkdir(parents=True)
+    (old / "SKILL.md").write_text("original ICM\n")
+    backup = skills.parent / "gem-backups" / "icm"
+    subprocess.run(
+        [sys.executable, installer, "--skills-dir", skills, "--replace-icm", "--apply"],
+        check=True,
+    )
+    moved = checkout.rename(tmp_path / "gem-moved")
+    script = [
+        sys.executable,
+        moved / "scripts/install_skill.py",
+        "--skills-dir",
+        skills,
+    ]
+    refused = subprocess.run([*script, "--apply"], capture_output=True, text=True)
+    assert refused.returncode == 2 and "Occupied GEM entry" in refused.stderr
+    recovery = [*script, "--relocated-from", checkout]
+    subprocess.run(recovery, check=True)
+    assert target.readlink() == checkout / "skills/gem"
+    assert old.readlink() == checkout / "skills/icm"
+    assert (backup / "SKILL.md").read_text() == "original ICM\n"
+
+    if undo_directly:
+        subprocess.run([*recovery, "--undo", "--apply"], check=True)
+    else:
+        for _ in range(2):
+            subprocess.run([*recovery, "--apply"], check=True)
+        assert target.readlink() == moved / "skills/gem"
+        assert old.readlink() == moved / "skills/icm"
+        assert (backup / "SKILL.md").read_text() == "original ICM\n"
+        subprocess.run([*script, "--undo", "--apply"], check=True)
+
+    assert not os.path.lexists(target)
+    assert not old.is_symlink()
+    assert (old / "SKILL.md").read_text() == "original ICM\n"
+    assert not backup.exists()
+
+
+def test_recovery_does_not_replace_foreign_dangling_or_live_links(tmp_path):
+    skills = tmp_path / "host" / "skills"
+    skills.mkdir(parents=True)
+    target = skills / "gem"
+    foreign_checkout = tmp_path / "other-checkout"
+    foreign_skill = foreign_checkout / "skills/gem"
+    target.symlink_to(foreign_skill, target_is_directory=True)
+    script = [sys.executable, ROOT / "scripts/install_skill.py", "--skills-dir", skills]
+
+    def check_refusal(relocated_from):
+        result = subprocess.run(
+            [*script, "--relocated-from", relocated_from, "--apply"],
+            capture_output=True,
+            text=True,
+        )
+        assert result.returncode == 2 and "Occupied GEM entry" in result.stderr
+        assert target.readlink() == foreign_skill
+
+    check_refusal(tmp_path / "different-checkout")
+    foreign_skill.mkdir(parents=True)
+    (foreign_skill / "SKILL.md").write_text("foreign skill\n")
+    check_refusal(foreign_checkout)
+    assert (foreign_skill / "SKILL.md").read_text() == "foreign skill\n"
+
+    old_checkout = tmp_path / "old-checkout"
+    alias = skills / "icm"
+    alias.symlink_to(foreign_skill, target_is_directory=True)
+    target.unlink()
+    target.symlink_to(old_checkout / "skills/gem", target_is_directory=True)
+    subprocess.run([*script, "--relocated-from", old_checkout, "--apply"], check=True)
+    assert target.resolve() == ROOT / "skills/gem"
+    assert alias.readlink() == foreign_skill
+
+
+def test_recovery_rolls_back_links_if_alias_relink_fails(tmp_path, monkeypatch):
+    install = runpy.run_path(str(ROOT / "scripts/install_skill.py"))["install"]
+    skills = tmp_path / "host" / "skills"
+    skills.mkdir(parents=True)
+    previous = tmp_path / "moved-checkout"
+    target = skills / "gem"
+    alias = skills / "icm"
+    target.symlink_to(previous / "skills/gem", target_is_directory=True)
+    alias.symlink_to(previous / "skills/icm", target_is_directory=True)
+    original = Path.symlink_to
+
+    def refuse_alias(path, source, target_is_directory=False):
+        if path == alias and source == ROOT / "skills/icm":
+            raise OSError("could not relink ICM")
+        return original(path, source, target_is_directory)
+
+    monkeypatch.setattr(Path, "symlink_to", refuse_alias)
+    with pytest.raises(OSError, match="could not relink ICM"):
+        install(
+            skills,
+            apply=True,
+            replace_icm=False,
+            undo=False,
+            relocated_from=previous,
+        )
+    assert target.readlink() == previous / "skills/gem"
+    assert alias.readlink() == previous / "skills/icm"
 
 
 def test_handoff_cli_preserves_note_between_processes(tmp_path):

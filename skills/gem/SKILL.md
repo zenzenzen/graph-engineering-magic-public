@@ -1,6 +1,6 @@
 ---
 name: gem
-description: Use Graph Engineering Magic to start or resume project work with current rules. GEM builds a brief from reviewed files, flags stale evidence, and traces what a source change affects. Use it for ICM migration, /icm, $icm, and .icm/ workspaces.
+description: Use Graph Engineering Magic to give each session a shared starting brief. GEM gathers files your team has enrolled and reviewed, flags stale evidence, and shows what a change affects. Use for handoffs, ICM migration, /icm, $icm, and .icm/ workspaces.
 ---
 
 # Graph Engineering Magic

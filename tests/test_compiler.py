@@ -144,6 +144,44 @@ def test_stale_or_missing_mandatory_evidence_blocks(freshness, code):
     result = compile_packet(graph, request())
     assert result["status"] == "blocked"
     assert code in {item["code"] for item in result["manifest"]["blockers"]}
+    packet = result["packet"]
+    assert packet.index("## Unresolved blockers") < packet.index("### decision.dedupe")
+    assert '"path": "requirement.md"' in packet
+    assert graph.texts["requirement.md"] not in packet
+    selection = next(
+        item for item in result["selected"] if item["id"] == "requirement.exact"
+    )
+    assert selection["freshness"] == freshness
+    assert selection["rendered"] is False
+    assert selection["estimated_tokens"] == 0
+
+
+@pytest.mark.parametrize("status", ["draft", "retired", "superseded"])
+def test_unreviewed_required_evidence_body_is_withheld(status):
+    graph = FakeGraph()
+    graph.nodes["requirement.exact"]["status"] = status
+    result = compile_packet(graph, request())
+    assert result["status"] == "blocked"
+    assert "mandatory_unverified" in result["packet"]
+    assert '"path": "requirement.md"' in result["packet"]
+    assert graph.texts["requirement.md"] not in result["packet"]
+
+
+def test_withheld_stale_evidence_does_not_consume_source_budget():
+    graph = FakeGraph()
+    graph.freshness["decision.dedupe"] = "stale"
+    graph.texts["decision.md"] = "Unreviewed change. " * 2_000
+    result = compile_packet(graph, request(budget=400))
+    assert result["status"] == "blocked"
+    assert [item["code"] for item in result["manifest"]["blockers"]] == [
+        "mandatory_stale"
+    ]
+    assert "Unreviewed change." not in result["packet"]
+    assert graph.texts["requirement.md"] in result["packet"]
+    assert (
+        result["manifest"]["estimated_tokens"]
+        == (len(result["packet"].encode("utf-8")) + 3) // 4
+    )
 
 
 def test_conflicting_selected_nodes_block():

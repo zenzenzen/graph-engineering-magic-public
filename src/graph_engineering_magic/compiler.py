@@ -329,18 +329,16 @@ def compile_packet(graph: Any, request: dict[str, Any]) -> dict[str, Any]:
     selected: list[dict[str, Any]] = []
     omitted: list[dict[str, Any]] = []
     task_label = task_id or "ad-hoc"
-    header = "\n".join(
-        [
-            f"# CONTEXT PACKET — {task_label}",
-            f"Workspace: {graph.workspace_id}",
-            "Readiness: blocked",  # same byte length as `ready` plus one; conservative
-            f"Graph revision: {graph.revision}",
-            f"Policy revision: {graph.policy_revision}",
-            f"Budget: {context_budget} estimated tokens / estimator {_ESTIMATOR}",
-            "",
-        ]
-    )
-    used_tokens = _estimated_tokens(header)
+    header = [
+        f"# CONTEXT PACKET — {task_label}",
+        f"Workspace: {graph.workspace_id}",
+        "Readiness: blocked",  # Use the longer spelling for the budget estimate.
+        f"Graph revision: {graph.revision}",
+        f"Policy revision: {graph.policy_revision}",
+        f"Budget: {context_budget} estimated tokens / estimator {_ESTIMATOR}",
+        "",
+    ]
+    used_tokens = _estimated_tokens("\n".join(header))
     seen_sources: dict[tuple[str, str], str] = {}
 
     def consider(node_id: str, required: bool, score: float = 1.0) -> None:
@@ -349,22 +347,26 @@ def compile_packet(graph: Any, request: dict[str, Any]) -> dict[str, Any]:
         path = node.get("path", "")
         digest = graph.hashes.get(path, "")
         source_key = (path, digest)
-        text = _content(graph, node)
-        tokens = _estimated_tokens(text)
+        freshness = graph.freshness.get(node_id, "missing")
         item = {
             "id": node_id,
             "path": path,
             "sha256": digest,
             "expected_sha256": node.get("sha256", ""),
-            "freshness": graph.freshness.get(node_id, "missing"),
+            "freshness": freshness,
             "kind": node.get("kind"),
             "status": node.get("status"),
             "mandatory": required,
             "reasons": sorted(set(reasons.get(node_id, ["ranked_optional"]))),
             "expansion_paths": sorted(paths.get(node_id, [])),
             "score": round(score, 6),
-            "estimated_tokens": tokens,
         }
+        if freshness != "current" or node.get("status") != "verified":
+            item.update(rendered=False, estimated_tokens=0)
+            selected.append(item)
+            return
+        tokens = _estimated_tokens(_content(graph, node))
+        item["estimated_tokens"] = tokens
         if source_key in seen_sources:
             item["rendered"] = False
             item["rendered_with"] = seen_sources[source_key]
@@ -442,26 +444,34 @@ def compile_packet(graph: Any, request: dict[str, Any]) -> dict[str, Any]:
     ):
         blocked.append({"code": "no_verified_selection"})
 
-    status = "blocked" if blocked else "ready"
-    sections = [
-        f"# CONTEXT PACKET — {task_label}",
-        f"Workspace: {graph.workspace_id}",
-        f"Readiness: {status}",
-        f"Graph revision: {graph.revision}",
-        f"Policy revision: {graph.policy_revision}",
-        f"Budget: {context_budget} estimated tokens / estimator {_ESTIMATOR}",
-        "",
-    ]
-    sections.extend(
+    source_sections = [
         _content(graph, graph.nodes[item["id"]])
         for item in selected
         if item["rendered"]
-    )
-    if blocked:
-        sections.extend(
-            ["## Unresolved blockers", json.dumps(blocked, sort_keys=True, indent=2)]
-        )
-    packet = "\n".join(sections).rstrip() + "\n"
+    ]
+
+    def render_packet() -> str:
+        sections = header.copy()
+        if blocked:
+            diagnostics = [
+                {**blocker, "path": graph.nodes[blocker["node"]]["path"]}
+                if blocker.get("node") in graph.nodes
+                else blocker
+                for blocker in blocked
+            ]
+            sections.extend(
+                [
+                    "## Unresolved blockers",
+                    json.dumps(diagnostics, sort_keys=True, indent=2),
+                    "",
+                ]
+            )
+        else:
+            sections[2] = "Readiness: ready"
+        sections.extend(source_sections)
+        return "\n".join(sections).rstrip() + "\n"
+
+    packet = render_packet()
     rendered_tokens = _estimated_tokens(packet)
     if rendered_tokens > context_budget and not any(
         item["code"] == "mandatory_budget_overflow" for item in blocked
@@ -469,13 +479,9 @@ def compile_packet(graph: Any, request: dict[str, Any]) -> dict[str, Any]:
         blocked.append(
             {"code": "packet_budget_overflow", "estimated_tokens": rendered_tokens}
         )
-        status = "blocked"
-        sections[2] = "Readiness: blocked"
-        sections.extend(
-            ["## Budget blocker", json.dumps(blocked[-1], sort_keys=True, indent=2)]
-        )
-        packet = "\n".join(sections).rstrip() + "\n"
+        packet = render_packet()
         rendered_tokens = _estimated_tokens(packet)
+    status = "blocked" if blocked else "ready"
     manifest = {
         "compiler_version": _COMPILER_VERSION,
         "graph_revision": graph.revision,

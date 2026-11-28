@@ -1,0 +1,9 @@
+{
+  "workspace_id": "campaign-demo",
+  "task_id": "task.campaign-review",
+  "objective": "Review the spring launch headline against the brand claims and human decision.",
+  "budget": {
+    "context_tokens": 2500,
+    "max_optional_nodes": 0
+  }
+}

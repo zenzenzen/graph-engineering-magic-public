@@ -1,0 +1,58 @@
+{
+  "schema_version": 1,
+  "workspace_id": "campaign-demo",
+  "nodes": [
+    {
+      "id": "task.campaign-review",
+      "kind": "task",
+      "title": "Review the spring launch headline",
+      "path": "campaigns/spring-launch/brief.md",
+      "sha256": "06a62f3ec7e79714b13a93875d2dda9b268f04a071ae7f29d4d518299df391fe",
+      "status": "verified"
+    },
+    {
+      "id": "policy.brand-claims",
+      "kind": "policy",
+      "title": "Use reviewed brand claims",
+      "path": "brand/claims.md",
+      "sha256": "1d0e65b3c1fbee787775327ebebfd9f1b34b719c0e1b6f9f82b9dfe5c91f5daf",
+      "status": "verified"
+    },
+    {
+      "id": "artifact.headline",
+      "kind": "artifact",
+      "title": "Draft headline",
+      "path": "deliverables/headline.md",
+      "sha256": "b882f3eabc19f755d3ad38e265af80a30e675c4ddab5438e9c2e2e2742c14d60",
+      "status": "verified"
+    },
+    {
+      "id": "gate.human-review",
+      "kind": "gate",
+      "title": "Campaign owner's decision",
+      "path": "review/decision.md",
+      "sha256": "9c648b3c92945d938e1d137769fff07e73cd918981b96a1dc568741020516b91",
+      "status": "verified"
+    }
+  ],
+  "edges": [
+    {
+      "from": "task.campaign-review",
+      "to": "policy.brand-claims",
+      "relation": "requires",
+      "evidence": "campaigns/spring-launch/brief.md"
+    },
+    {
+      "from": "task.campaign-review",
+      "to": "artifact.headline",
+      "relation": "requires",
+      "evidence": "campaigns/spring-launch/brief.md"
+    },
+    {
+      "from": "task.campaign-review",
+      "to": "gate.human-review",
+      "relation": "requires",
+      "evidence": "campaigns/spring-launch/brief.md"
+    }
+  ]
+}

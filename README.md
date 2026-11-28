@@ -1,6 +1,6 @@
 # Graph Engineering Magic
 
-Project rules can change between sessions. GEM builds a short brief from reviewed files, flags stale evidence, and shows which decisions or checks a source change affects. It rechecks the sources before returning a saved handoff.
+Bring the team’s project rules into the next agent session. GEM builds a shared brief for a saved task from files your team has chosen and reviewed, in the folders you already use. When a file changes, GEM shows which recorded decisions and checks depend on it.
 
 The CLI runs locally on macOS and Linux with Python 3.12+ and uses the standard library.
 
@@ -8,7 +8,7 @@ The CLI runs locally on macOS and Linux with Python 3.12+ and uses the standard 
 
 ```mermaid
 flowchart TD
-    A["Give GEM a task and a project"] --> B["Find the project files that matter"]
+    A["Choose and review project files"] --> B["Open a saved task"]
     B --> C{"Are the required sources current and reviewed?"}
     C -->|Yes| D["Get a short brief with sources and reasons"]
     C -->|No| E["See what needs review"]
@@ -16,20 +16,38 @@ flowchart TD
     F["A source file changes"] --> G["See what depends on it"]
 ```
 
-For example, before changing how an app saves data, GEM can gather the save rules and test instructions. If a rule changes, GEM can show which decisions or checks depend on it.
+Keep briefs, decisions, and checks with the people who maintain them. GEM follows the links you record between enrolled files.
 
 ## Install
 
-Run from a checkout you intend to keep. The CLI is installed into an isolated environment. The host entries link back to this checkout's skill.
+Use Git and uv on macOS or Linux. uv can provide Python 3.12 for the CLI. Keep the checkout where you install it, since the skill links back to it. [Install uv](https://docs.astral.sh/uv/getting-started/installation/)
 
 ```sh
+git clone https://github.com/zenzenzen/graph-engineering-magic-public.git "$HOME/graph-engineering-magic"
+cd "$HOME/graph-engineering-magic"
 uv tool install --python 3.12 .
-python3 scripts/install_skill.py --skills-dir "$HOME/.codex/skills" --apply
-python3 scripts/install_skill.py --skills-dir "$HOME/.claude/skills" --apply
 graph-engineering-magic --version
 ```
 
-Omit `--apply` to preview host changes. By default the installer leaves any existing ICM entry alone. If you explicitly add `--replace-icm`, the installer backs it up under `gem-backups/icm`. When no other ICM entry is present, the installer also links `icm`, a retired-ICM alias that forwards `/icm` and `$icm` to GEM. Use `$gem` in a new Codex chat or `/gem` in Claude Code. RubyGems keeps its existing `gem` executable.
+If the last command is missing, run `uv tool update-shell` and open a new terminal.
+
+From the checkout, install the skill for **Claude Code**.
+
+```sh
+uv run --no-project --python 3.12 scripts/install_skill.py --skills-dir "$HOME/.claude/skills" --apply
+```
+
+For **Codex**, run the installer against the Codex skills directory.
+
+```sh
+uv run --no-project --python 3.12 scripts/install_skill.py --skills-dir "$HOME/.codex/skills" --apply
+```
+
+Use `/gem` in a new Claude Code session or `$gem` in a new Codex chat. Omit `--apply` to preview the skill links. Use `--replace-icm` if you want the installer to back up an existing ICM skill and put the GEM alias in its place. RubyGems keeps its existing `gem` executable.
+
+## Try a campaign review
+
+Start with a fictional campaign whose brief, brand rules, draft headline, and review decision live in separate folders. The saved `campaign-review` task already has reviewed sources. Open it in Claude Code, record your decision, and check what happens to a handoff when someone revises the copy. [Run the campaign quickstart](examples/campaign/README.md)
 
 ## Use a project
 
@@ -50,18 +68,6 @@ JSON is the default output. The manifest gives each selected record's source, di
 
 Validation, context and graph passes, and handoff resume update `.gem/.local/source-changes.json` when the workspace cache is writable. GEM keeps the two latest observed change batches, with paths and before-and-after hashes. Repeated passes on identical source bytes add no entry. Review stale required evidence before proceeding.
 
-### Try a disposable workspace
-
-```sh
-project="$(mktemp -d)"
-printf '# Example
-One fictional reference document.
-' > "$project/README.md"
-graph-engineering-magic --workspace "$project" --workspace-id example migrate plan
-```
-
-The preview lists which files would be enrolled. It writes nothing to the project. To exercise a complete synthetic graph with reviewed sources, run the benchmark below.
-
 ### Continue in another session
 
 When a ready task has unfinished work, supply a short note and a new key.
@@ -80,7 +86,13 @@ graph-engineering-magic --workspace "$project" --workspace-id "$id" migrate plan
 graph-engineering-magic --workspace "$project" --workspace-id "$id" migrate apply --plan "$plan"
 ```
 
-Choose a plan file outside the project. Review its inventory and expected writes. A plan belongs to the root where it was made. For a new directory, `init --dry-run` previews a minimal workspace. `init --apply` creates it. Existing ICM sources retain their original paths.
+Choose a plan file outside the project. Review its inventory and expected writes. A plan belongs to the root where it was made. Existing ICM sources retain their original paths.
+
+## Enroll your own project
+
+Choose the first task you want every session to handle the same way. For example, a campaign review needs its brief, brand rules, draft, and the human review decision. Keep each in its usual folder and add its path to GEM.
+
+`init --dry-run` previews a new workspace. Its starting inventory includes root `README.md` and `AGENTS.md` when present. `init --apply` creates it. Add nested documents, `CLAUDE.md`, or other project files explicitly. The [campaign example](examples/campaign/workspace/) shows the source paths and how one task depends on them.
 
 GEM imports documents as drafts. Pick the task, open its authoritative sources and curate the records needed to perform it. Add exact source paths to `.gem/workspace.json`. Record a stable ID, kind, title, path, reviewed SHA-256 and status in `.gem/records.json`. Put unconditional policy IDs in the workspace's `mandatory` list. A relationship points from the dependent to a prerequisite. Its evidence path must have a verified record or an explicit reviewed digest. `graph build` writes a disposable index under `.gem/.local/`. Keep project evidence, context records and handoffs out of public Git unless intentionally sharing reviewed synthetic examples. A `.gitignore` does not untrack files already committed. The JSON contracts describe the record format. [Workspace schema](schemas/workspace.schema.json) · [Record schema](schemas/records.schema.json)
 
@@ -91,6 +103,17 @@ After a source changes, inspect the original diff and run `graph impact`. Verify
 `migrate rollback --apply` checks managed file hashes before undoing a migration. A conflict indicates intervening work that needs reconciliation. Preserve reviewed records before removing an enrolled workspace.
 
 To restore each host's previous skill entry, run the installer with `--undo --apply` and the same skills directory. If the host's personal instructions were updated separately, restore that routing instruction too. Remove the CLI with `uv tool uninstall graph-engineering-magic`.
+
+## Recover a moved checkout
+
+From the new checkout, preview a repair with the old absolute path.
+
+```sh
+uv run --no-project --python 3.12 scripts/install_skill.py \
+  --skills-dir "$HOME/.claude/skills" --relocated-from /path/to/old/checkout
+```
+
+Add `--apply` to repair the dangling links. Use `"$HOME/.codex/skills"` for Codex. To uninstall after a move, add `--undo --apply` to the same command to remove the old links and restore the ICM backup when present.
 
 ## Development
 

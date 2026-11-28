@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "workspace_id": "campaign-demo",
+  "sources": [
+    "campaigns/spring-launch/brief.md",
+    "brand/claims.md",
+    "deliverables/headline.md",
+    "review/decision.md"
+  ],
+  "mandatory": [
+    "policy.brand-claims"
+  ]
+}
