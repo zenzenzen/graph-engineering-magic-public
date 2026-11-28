@@ -13,7 +13,7 @@ python3 scripts/install_skill.py --skills-dir "$HOME/.claude/skills" --apply
 graph-engineering-magic --version
 ```
 
-Omit `--apply` to preview host changes. By default the installer leaves any existing ICM entry alone. If you explicitly add `--replace-icm`, the installer backs it up under `gem-backups/icm`. Use `$gem` in a new Codex chat or `/gem` in Claude Code. RubyGems keeps its existing `gem` executable.
+Omit `--apply` to preview host changes. By default the installer leaves any existing ICM entry alone. If you explicitly add `--replace-icm`, the installer backs it up under `gem-backups/icm`. When no other ICM entry is present, the installer also links `icm`, a retired-ICM alias that forwards `/icm` and `$icm` to GEM. Use `$gem` in a new Codex chat or `/gem` in Claude Code. RubyGems keeps its existing `gem` executable.
 
 ## Use a project
 

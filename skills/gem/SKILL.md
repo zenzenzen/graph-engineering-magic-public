@@ -1,6 +1,6 @@
 ---
 name: gem
-description: Use Graph Engineering Magic for durable project context, cold starts, dependency impact, evidence freshness and migration of ICM workspaces.
+description: Use Graph Engineering Magic for durable project context, cold starts, dependency impact, evidence freshness and migration of ICM workspaces. Also use for requests that name ICM, /icm, $icm, a .icm/ folder or ICM's init, check, route, trace and refresh steps.
 ---
 
 # Graph Engineering Magic
@@ -16,4 +16,12 @@ When handing off an unfinished task, use `handoff save --key NAME --request FILE
 
 When a project has no `.gem/`, preview `migrate plan` under its explicit root and chosen ID. This also works on an empty directory. Read the proposed source list before applying the plan to an authorized project. Save the preview outside the project, then run `migrate apply --plan FILE`. Imported records begin as drafts. Review a small set of sources, mark their records verified, identify mandatory constraints and add relationships supported by enrolled evidence. Then validate and compile a real task.
 
-For an unmigrated ICM project, the existing read-only route remains available. Run the local ICM check before routing and refresh its generated inventory if stale. For a simple task with no managed workspace, read the relevant project source directly. If the CLI is unavailable, report that freshness and dependency checks are unavailable.
+ICM is retired and GEM handles its requests. A project with `.icm/` and no `.gem/` takes the migration path above. GEM reads `.icm/` and never edits it. Until its records are reviewed, read the curated `.icm/` sources directly as unreviewed context. ICM steps map to GEM commands, run with the same root and ID:
+
+- `init` → `migrate plan`, then `migrate apply --plan FILE`
+- `check` → `validate`
+- `route` → `context compile`; the packet replaces `read_order`
+- `trace` → `context explain`, or `graph impact --changed PATH`
+- `refresh` → `graph build` after the reviewed records change
+
+For a simple task with no managed workspace, read the relevant project source directly. If the CLI is unavailable, report that freshness and dependency checks are unavailable.

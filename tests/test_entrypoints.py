@@ -3,9 +3,12 @@
 import hashlib
 import json
 import os
+import runpy
 import subprocess
 import sys
 from pathlib import Path
+
+import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -129,10 +132,52 @@ def test_install_and_undo_restore_existing_host_skill(tmp_path):
     for _ in range(2):
         subprocess.run([*script, "--replace-icm", "--apply"], check=True)
     assert (skills / "gem/SKILL.md").is_file()
-    assert not old.exists()
+    assert old.is_symlink() and old.resolve() == ROOT / "skills/icm"
     subprocess.run([*script, "--undo", "--apply"], check=True)
     assert not (skills / "gem").exists()
+    assert not old.is_symlink()
     assert (old / "SKILL.md").read_bytes() == b"original\n"
+
+
+def test_install_links_icm_alias_on_fresh_host_and_keeps_foreign_entry(tmp_path):
+    skills = tmp_path / "host" / "skills"
+    script = [
+        sys.executable,
+        str(ROOT / "scripts/install_skill.py"),
+        "--skills-dir",
+        str(skills),
+    ]
+    for _ in range(2):
+        subprocess.run([*script, "--apply"], check=True)
+    assert (skills / "gem").resolve() == ROOT / "skills/gem"
+    assert (skills / "icm").resolve() == ROOT / "skills/icm"
+    subprocess.run([*script, "--undo", "--apply"], check=True)
+    assert not os.path.lexists(skills / "gem")
+    assert not os.path.lexists(skills / "icm")
+
+    (skills / "icm").mkdir()
+    subprocess.run([*script, "--apply"], check=True)
+    assert not (skills / "icm").is_symlink()
+    assert (skills / "gem").resolve() == ROOT / "skills/gem"
+
+
+def test_install_does_not_remove_a_concurrently_created_gem_link(tmp_path, monkeypatch):
+    install = runpy.run_path(str(ROOT / "scripts/install_skill.py"))["install"]
+    skills = tmp_path / "skills"
+    target = skills / "gem"
+    winner = tmp_path / "another-gem"
+    winner.mkdir()
+    original_symlink = Path.symlink_to
+
+    def create_competing_link(path, source, target_is_directory=False):
+        if path == target:
+            original_symlink(path, winner, target_is_directory=True)
+        return original_symlink(path, source, target_is_directory)
+
+    monkeypatch.setattr(Path, "symlink_to", create_competing_link)
+    with pytest.raises(FileExistsError):
+        install(skills, apply=True, replace_icm=False, undo=False)
+    assert target.resolve() == winner
 
 
 def test_handoff_cli_preserves_note_between_processes(tmp_path):

@@ -1,0 +1,4 @@
+interface:
+  display_name: "ICM → GEM"
+  short_description: "Retired ICM alias; forwards to Graph Engineering Magic"
+  default_prompt: "Use $gem to handle this ICM request for the project."
