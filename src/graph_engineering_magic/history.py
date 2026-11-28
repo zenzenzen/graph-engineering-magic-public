@@ -99,15 +99,20 @@ def _remember_changes(local_fd: int, graph: Graph) -> None:
         replace_cache_entry(local_fd, CHANGE_HISTORY_FILE, updated)
 
 
-def load_pass_graph(root: Path, expected_id: str | None) -> Graph:
+def load_pass_graph(
+    root: Path, expected_id: str | None, *, create_cache: bool = True
+) -> Graph:
     """Load current evidence and record changes in pass order when writable."""
     with ExitStack() as stack:
         try:
-            local_fd = stack.enter_context(open_local_cache(root, expected_id))
+            local_fd = stack.enter_context(
+                open_local_cache(root, expected_id, create=create_cache)
+            )
             fcntl.flock(local_fd, fcntl.LOCK_EX)
         except (GemError, OSError) as exc:
             graph = load_graph(root, expected_id)
-            print(f"Could not open source change history: {exc}", file=sys.stderr)
+            if create_cache or not isinstance(exc, FileNotFoundError):
+                print(f"Could not open source change history: {exc}", file=sys.stderr)
             return graph
         graph = load_graph(root, expected_id)
         try:

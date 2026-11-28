@@ -1,6 +1,8 @@
 # Graph Engineering Magic
 
-GEM builds a task packet from reviewed project files. It can show which requirements led it to a source and which dependents need review when that source changes. The runtime is a Python 3.12+ command-line tool with no third-party dependencies. It runs locally on macOS and Linux.
+Project rules can change between sessions. GEM builds a short brief from reviewed files, flags stale evidence, and shows which decisions or checks a source change affects. It rechecks the sources before returning a saved handoff.
+
+The CLI runs locally on macOS and Linux with Python 3.12+ and uses the standard library.
 
 ## How GEM works
 
@@ -46,7 +48,7 @@ For a recurring task, save a request under `.gem/requests/<name>.json` and use `
 
 JSON is the default output. The manifest gives each selected record's source, digest, freshness and reason for inclusion. Compilation hashes enrolled sources on each invocation. A blocked result exits with code 2. Inspect its diagnostics before taking action. The compiler estimates context size as UTF-8 bytes divided by four. A model's tokenizer can give a different count.
 
-Validation, context compilation and explanation, and graph commands update `.gem/.local/source-changes.json` when the workspace cache is writable. GEM keeps the two latest observed batches of changes, with paths and before-and-after hashes. An unchanged pass adds no entry. Stale required evidence still needs review before a task can proceed.
+Validation, context and graph passes, and handoff resume update `.gem/.local/source-changes.json` when the workspace cache is writable. GEM keeps the two latest observed change batches, with paths and before-and-after hashes. Repeated passes on identical source bytes add no entry. Review stale required evidence before proceeding.
 
 ### Try a disposable workspace
 

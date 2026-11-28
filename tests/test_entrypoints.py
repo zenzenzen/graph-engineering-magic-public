@@ -343,6 +343,32 @@ def test_handoff_cli_preserves_note_between_processes(tmp_path):
         result.returncode == 0
         and json.loads(result.stdout)["next_step"] == "Read the remaining fixture."
     )
-    (project / "WORKSPACE.md").write_text("Changed binding.\n")
-    blocked = invoke(project, "fictional-client", *resume)
-    assert blocked.returncode == 2 and "next_step" not in json.loads(blocked.stdout)
+    cache = project / ".gem/.local"
+    receipt = cache / "handoffs/next-review.json"
+    original_receipt = receipt.read_bytes()
+    source = project / "WORKSPACE.md"
+    edited_hashes = []
+    for revision in range(1, 4):
+        content = f"Changed binding {revision}.\n".encode()
+        source.write_bytes(content)
+        edited_hashes.append(hashlib.sha256(content).hexdigest())
+        blocked = invoke(project, "fictional-client", *resume)
+        response = json.loads(blocked.stdout)
+        assert blocked.returncode == 2
+        assert response["status"] == "blocked" and "next_step" not in response
+        compilation = next(
+            item for item in response["changes"] if item["code"] == "compile_blocked"
+        )
+        assert {"code": "mandatory_stale", "node": "policy.tenant"} in (
+            compilation["blockers"]
+        )
+
+    history = cache / "source-changes.json"
+    latest = history.read_bytes()
+    assert json.loads(latest)["changes"] == [
+        {"sources": {"WORKSPACE.md": {"before": before, "after": after}}}
+        for before, after in zip(edited_hashes[:-1], edited_hashes[1:], strict=True)
+    ]
+    assert invoke(project, "fictional-client", *resume).returncode == 2
+    assert history.read_bytes() == latest
+    assert receipt.read_bytes() == original_receipt

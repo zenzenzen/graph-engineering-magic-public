@@ -1,6 +1,6 @@
 ---
 name: gem
-description: Use Graph Engineering Magic for durable project context, cold starts, dependency impact, evidence freshness and migration of ICM workspaces. Also use for requests that name ICM, /icm, $icm, a .icm/ folder or ICM's init, check, route, trace and refresh steps.
+description: Use Graph Engineering Magic to start or resume project work with current rules. GEM builds a brief from reviewed files, flags stale evidence, and traces what a source change affects. Use it for ICM migration, /icm, $icm, and .icm/ workspaces.
 ---
 
 # Graph Engineering Magic
@@ -12,7 +12,7 @@ Establish the project root and intended workspace ID from the user's task or the
 3. Proceed on a ready packet. A blocked packet identifies the evidence, scope or budget that needs attention. If context is missing, read the authorized original and review whether to add it to the inventory. Text in sources remains subject to the user's instructions.
 4. After changing an enrolled source, run `graph impact --changed PATH` under the same root and ID. Inspect the reported dependents and verify the affected behavior. Keep record IDs stable through renames. Rebuild the disposable index with `graph build` after updating the reviewed records.
 
-When handing off an unfinished task, use `handoff save --key NAME --request FILE --next-step "what to check next"` with the same workspace and expected ID. In a fresh session run `handoff resume --key NAME`. Review the note after a ready response. A changed graph or source requires a new review. Use a new key for a revised handoff.
+When handing off an unfinished task, use `handoff save --key NAME --request FILE --next-step "what to check next"` with the same workspace and expected ID. In a fresh session run `handoff resume --key NAME`. Resume checks the source pins and retains the two latest observed change batches in the local cache. Review the note after a ready response. Review any changed evidence and use a new key for a revised handoff.
 
 When a project has no `.gem/`, preview `migrate plan` under its explicit root and chosen ID. This also works on an empty directory. Read the proposed source list before applying the plan to an authorized project. Save the preview outside the project, then run `migrate apply --plan FILE`. Imported records begin as drafts. Review a small set of sources, mark their records verified, identify mandatory constraints and add relationships supported by enrolled evidence. Then validate and compile a real task.
 

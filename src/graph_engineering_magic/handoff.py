@@ -18,6 +18,7 @@ from typing import Any, Never
 
 from .compiler import compile_packet
 from .core import GemError, load_graph
+from .history import load_pass_graph
 
 
 _SCHEMA_VERSION = 1
@@ -308,7 +309,7 @@ def resume(root: Path, expected_id: str, key: str) -> dict[str, Any]:
     _validate_identity(expected_id)
     _validate_key(key)
     root = Path(root)
-    graph = load_graph(root, expected_id)
+    graph = load_pass_graph(root, expected_id, create_cache=False)
     with _store_fd(root, create=False) as store_fd:
         receipt, _ = _read_receipt(store_fd, f"{key}.json")
     if (

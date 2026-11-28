@@ -485,7 +485,9 @@ def _validate_hard_acyclic(
 
 
 @contextmanager
-def open_local_cache(root: Path, expected_id: str | None) -> Iterator[int]:
+def open_local_cache(
+    root: Path, expected_id: str | None, *, create: bool = True
+) -> Iterator[int]:
     """Open the disposable store using the workspace's own directory."""
     root = Path(root)
     _assert_directory(root, "unsafe_cache")
@@ -501,12 +503,15 @@ def open_local_cache(root: Path, expected_id: str | None) -> Iterator[int]:
     flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
     gem_fd = os.open(gem, flags)
     try:
-        try:
-            os.mkdir(".local", mode=0o700, dir_fd=gem_fd)
-        except FileExistsError:
-            pass
+        if create:
+            try:
+                os.mkdir(".local", mode=0o700, dir_fd=gem_fd)
+            except FileExistsError:
+                pass
         local_fd = os.open(".local", flags, dir_fd=gem_fd)
     except OSError as exc:
+        if not create and isinstance(exc, FileNotFoundError):
+            raise
         _fail("unsafe_cache", f"Cannot open the local cache: {exc}")
     finally:
         os.close(gem_fd)
