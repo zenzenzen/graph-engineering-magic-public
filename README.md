@@ -18,6 +18,32 @@ flowchart TD
 
 Keep briefs, decisions, and checks with the people who maintain them. GEM follows the links you record between enrolled files.
 
+### Task and handoff states
+
+This diagram describes command outcomes. GEM checks the workspace and sources each time a command runs.
+
+```mermaid
+stateDiagram-v2
+    [*] --> Draft: Preview and apply workspace setup
+    Draft --> Review: Review sources and record dependencies
+    Review --> Ready: Compile succeeds
+    Review --> Blocked: Required evidence is stale, missing, unreviewed, conflicting, or over budget
+    Ready --> Blocked: Recompile after a required source changes
+    Blocked --> Review: Inspect blockers and affected records
+    Ready --> HandoffSaved: Save a request and next step
+    HandoffSaved --> Resumed: Resume with matching graph and source pins
+    HandoffSaved --> HandoffBlocked: Resume detects changed evidence or pins
+    HandoffBlocked --> Review: Review changes and save a new handoff
+```
+
+A ready packet means the configured context passed GEM's checks. It can include a review decision that is still pending. The handoff keeps a local next-step note and source pins, and resume recompiles the request before returning the note. Review the original files and use `graph impact` to inspect the recorded dependents after a change.
+
+### Intent and test coverage
+
+A request can preserve an objective as text, name a task record, and require specific enrolled paths. A team can record requirements, acceptance criteria, and test instructions in source files, then link them to a task with reviewed graph relationships. GEM brings the linked files into a task packet and can show which recorded checks need review when a requirement changes.
+
+GEM selects optional context using word matching and graph links. It does not create vector embeddings, translate intent into test assertions, run tests, or judge whether an output fulfills the original intent. Write acceptance criteria and executable tests separately, run them against the output, and review their results. Impact coverage is limited to the sources and relationships the project has enrolled.
+
 ## Install
 
 Use Git and uv on macOS or Linux. uv can provide Python 3.12 for the CLI. Keep the checkout where you install it, since the skill links back to it. [Install uv](https://docs.astral.sh/uv/getting-started/installation/)
