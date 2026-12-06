@@ -1,5 +1,7 @@
 # Graph Engineering Magic
 
+![Graph Engineering Magic: Give coding agents the current project rules.](.github/branding/banner.jpg)
+
 Bring the team’s project rules into the next agent session. GEM builds a shared brief for a saved task from files your team has chosen and reviewed, in the folders you already use. When a file changes, GEM shows which recorded decisions and checks depend on it.
 
 The CLI runs locally on macOS and Linux with Python 3.12+ and uses the standard library.
